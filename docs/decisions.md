@@ -217,3 +217,27 @@ Decision: The dependency widens from `>=0.6,<0.7` to `>=0.6,<0.8`, and both `Loa
 Reason: Loader 0.7.0 is a minor because it drops Python 3.9, which serum-render never supported (it requires 3.11). Its other changes since 0.6.1 are docs, an opt-in host test, and the `InvalidFXTypeError` message now saying "can crash"; `convert_preset_file` is unchanged. The suite passes against 0.7.0. The cap stays one minor ahead of the newest loader, per the versioning policy.
 Alternatives considered: Raising the floor to 0.7 too (forces an upgrade that changes nothing serum-render uses, and leaves 0.6 installs refused for no reason). Leaving the cap at `<0.7` (new installs keep resolving to 0.6.1 and miss later loader fixes).
 Revisit if: a loader 0.7.x changes `convert_preset_file` output, or loader 0.8 ships.
+
+## 2026-12-27 — Stop the batch once however the pool breaks
+Status: Accepted
+Confidence: High
+Decision: `iter_jobs` raises `WorkerDied` for any loky `BrokenProcessPool`, whether it comes from a job's future or from handing the pool the next job. Results that had already come back are reported first, and the count in the message includes the preset that crashed. This extends the 2026-09-06 entry "A dead worker stops the batch once".
+Reason: That entry covered only futures. Since jobs are submitted one per free worker, a crash usually shows up at the next submit, so most batches ended in a traceback with no summary and no `done` event. A plugin that fails to load breaks the pool the same way.
+Alternatives considered: Catching the error in the CLI (leaves library callers with loky's own exception). Restarting the pool and going on (renders the crashing preset's neighbours with no word about which one crashed).
+Revisit if: loky starts replacing a dead worker instead of breaking the pool.
+
+## 2026-12-27 — Write audio in blocks
+Status: Accepted
+Confidence: High
+Decision: `write_audio` writes WAV, FLAC and OGG in blocks of 131,072 frames.
+Reason: The Vorbis encoder takes stack memory in step with its first write, so one large write kills the process: past about 45 s at 44.1 kHz on macOS, and past 400,000 frames (9 s) on a 1 MB stack. The block needs 512 KB. Measured on libsndfile 1.2.2: WAV and FLAC files are byte-identical to a single write, and an OGG longer than one block decodes differently only in its first 3 ms.
+Alternatives considered: Blocks for OGG only (a second code path for no gain). A larger block (fewer OGG files change, but nearer the limit on a small stack).
+Revisit if: libvorbis stops using the stack for this.
+
+## 2026-12-27 — Names that differ only in case collide
+Status: Accepted
+Confidence: High
+Decision: `resolve_output_paths` compares names with `str.casefold`, so `Bass` and `bass` become `Bass` and `bass_1`, on every system. Names keep their own case, and a batch without such a pair gets the names it always got.
+Reason: macOS and Windows disks ignore case by default, so the second render replaced the first while both were reported as `ok`. `casefold` matched APFS on every pair tried, including `ß` and `ss`. On the 5,152 installed factory and Splice presets no name changes, under three templates.
+Alternatives considered: Asking the output disk whether it ignores case (the same batch would get different names on different disks). `str.lower` (misses pairs APFS treats as equal).
+Revisit if: a preset name turns up that the disk folds and `casefold` doesn't.
