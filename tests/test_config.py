@@ -316,3 +316,10 @@ def test_multisample_wait_zero_is_allowed():
 def test_multisample_wait_must_be_finite_and_not_negative(bad):
     with pytest.raises(ValueError, match="multisample_wait"):
         RenderConfig(serum2_plugin_path="/p", multisample_wait=bad)
+
+
+@pytest.mark.parametrize("field", ["duration", "tail"])
+@pytest.mark.parametrize("value", [float("nan"), float("inf")])
+def test_non_finite_times_rejected(field, value):
+    with pytest.raises(ValueError, match=field):
+        RenderConfig(serum1_plugin_path="/s1", **{field: value})

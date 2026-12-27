@@ -94,7 +94,7 @@ def render(
         "{preset}", "--filename-template",
         help="Filename template. Vars: {preset} {note} {velocity} {folder} {subpath} {subdir} {format}. {subdir} nests output to mirror the preset tree; {format} splits a mixed batch into serum1/ and serum2/ folders.",
     ),
-    midi: Optional[Path] = typer.Option(None, "--midi", help="Path to a .mid file (overrides --note)."),
+    midi: Optional[Path] = typer.Option(None, "--midi", help="Path to a .mid file to render instead of a single note. Cannot be combined with --note."),
     workers: int = typer.Option(-1, "--workers", help="Parallel workers. -1 = cpu_count - 1."),
     skip_existing: bool = typer.Option(False, "--skip-existing", help="Skip if output file already exists."),
     skip_missing_format: bool = typer.Option(
@@ -145,9 +145,11 @@ def render(
     if note is None:
         note = 48
 
-    # Typer's `min=` is inclusive, so "> 0" on duration needs a manual check.
-    if duration <= 0:
-        raise typer.BadParameter(f"--duration must be > 0 (got {duration}).")
+    # Typer's `min=` is inclusive and lets nan and inf through.
+    if not 0 < duration < float("inf"):
+        raise typer.BadParameter(f"--duration must be > 0 and finite (got {duration}).")
+    if not 0 <= tail < float("inf"):
+        raise typer.BadParameter(f"--tail must be >= 0 and finite (got {tail}).")
 
     if not 0 <= multisample_wait < float("inf"):
         raise typer.BadParameter(

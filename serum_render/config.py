@@ -227,10 +227,10 @@ class RenderConfig:
             raise ValueError(f"note must be 0-127, got {self.note}")
         if not (1 <= self.velocity <= 127):
             raise ValueError(f"velocity must be 1-127, got {self.velocity}")
-        if self.duration <= 0:
-            raise ValueError(f"duration must be > 0, got {self.duration}")
-        if self.tail < 0:
-            raise ValueError(f"tail must be >= 0, got {self.tail}")
+        if not 0 < self.duration < float("inf"):
+            raise ValueError(f"duration must be > 0 and finite, got {self.duration}")
+        if not 0 <= self.tail < float("inf"):
+            raise ValueError(f"tail must be >= 0 and finite, got {self.tail}")
         if not 0 <= self.multisample_wait < float("inf"):
             raise ValueError(
                 f"multisample_wait must be >= 0 and finite, got {self.multisample_wait}"

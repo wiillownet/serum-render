@@ -263,6 +263,17 @@ def test_duration_zero_rejected(fake_env, no_defaults):
     assert "duration must be > 0" in result.output
 
 
+@pytest.mark.parametrize("flag", ["--duration", "--tail"])
+@pytest.mark.parametrize("value", ["nan", "inf"])
+def test_non_finite_times_rejected(fake_env, no_defaults, flag, value):
+    plugin, presets, output = fake_env
+    result = runner.invoke(
+        app, [str(presets), str(output), "--serum1", str(plugin), flag, value, "--dry-run"]
+    )
+    assert result.exit_code == 2
+    assert flag in result.output
+
+
 def test_tail_zero_accepted_in_dry_run(fake_env, no_defaults):
     # tail=0 is valid (percussive) and must not error out.
     plugin, presets, output = fake_env
