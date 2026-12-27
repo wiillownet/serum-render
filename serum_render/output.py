@@ -32,6 +32,12 @@ FORMATS: dict[str, Format] = {
 }
 
 
+# Frames per write. The Vorbis encoder takes stack memory in step with its
+# first write (4 bytes a frame) and segfaults past the limit: 8 MB, about 45 s
+# at 44.1 kHz, on the macOS main thread, and less where stacks are smaller.
+_BLOCK_FRAMES = 1 << 17
+
+
 def check_bit_depth(output_format: str, bit_depth: str) -> None:
     """Raise ValueError if `bit_depth` is not writable in `output_format`."""
     fmt = FORMATS[output_format]
@@ -59,7 +65,7 @@ def write_audio(
     `a.tmp.wav`) so strays stay out of `*.wav` globs. Both writers are
     told their format explicitly, because each otherwise infers it from
     the trailing extension: np.save would write `a.npy.tmp.npy`, and
-    sf.write raises on an unrecognised one.
+    soundfile raises on an unrecognised one.
     """
     import numpy as np
 
@@ -80,7 +86,13 @@ def write_audio(
             subtype = fmt.subtypes[bit_depth] if fmt.subtypes else None
             extra = {"compression_level": OGG_COMPRESSION_LEVEL} if output_format == "ogg" else {}
             # soundfile expects (samples, channels) — transpose before writing.
-            sf.write(tmp, audio.T, sample_rate, subtype=subtype, format=fmt.sf_format, **extra)
+            data = audio.T
+            with sf.SoundFile(
+                tmp, "w", samplerate=sample_rate, channels=data.shape[1],
+                subtype=subtype, format=fmt.sf_format, **extra,
+            ) as f:
+                for start in range(0, len(data), _BLOCK_FRAMES):
+                    f.write(data[start:start + _BLOCK_FRAMES])
         os.replace(tmp, output_path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)

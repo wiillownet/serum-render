@@ -1,10 +1,12 @@
+import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
 import soundfile as sf
 
-from serum_render.output import write_audio
+from serum_render.output import _BLOCK_FRAMES, write_audio
 
 
 def _audio():
@@ -97,7 +99,33 @@ def test_failed_write_leaves_nothing_behind(tmp_path: Path, monkeypatch):
     def boom(*args, **kwargs):
         raise RuntimeError("disk full")
 
-    monkeypatch.setattr(sf, "write", boom)
+    monkeypatch.setattr(sf.SoundFile, "write", boom)
     with pytest.raises(RuntimeError, match="disk full"):
         write_audio(_audio(), str(tmp_path / "a.wav"), 44100, "16", "wav")
     assert list(tmp_path.iterdir()) == []
+
+
+def test_long_ogg_does_not_crash(tmp_path: Path):
+    """One big write needs stack memory in step with its length and kills the
+    process, so this runs in a child: a regression fails instead of taking
+    pytest down with it."""
+    out = tmp_path / "long.ogg"
+    code = (
+        "import sys, numpy as np\n"
+        "from serum_render.output import write_audio\n"
+        "a = np.random.default_rng(0).uniform(-.3, .3, (2, 90 * 44100)).astype('float32')\n"
+        "write_audio(a, sys.argv[1], 44100, '16', 'ogg')\n"
+    )
+    proc = subprocess.run([sys.executable, "-c", code, str(out)], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
+    assert sf.info(str(out)).frames == 90 * 44100
+
+
+@pytest.mark.parametrize("fmt,depth", [("wav", "24"), ("flac", "16"), ("npy", "16")])
+def test_audio_longer_than_a_block_is_written_whole(tmp_path: Path, fmt, depth):
+    audio = np.random.default_rng(0).uniform(-0.5, 0.5, (2, 2 * _BLOCK_FRAMES + 7)).astype(np.float32)
+    out = tmp_path / f"a.{fmt}"
+    write_audio(audio, str(out), 44100, depth, fmt)
+    data = np.load(out).T if fmt == "npy" else sf.read(str(out))[0]
+    assert data.shape == audio.T.shape
+    assert np.allclose(data, audio.T, atol=2 / 2**15)
