@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import logging
 import os
-from concurrent.futures import FIRST_COMPLETED, wait
+from concurrent.futures import FIRST_COMPLETED, Future, wait
 from pathlib import Path
 from typing import Callable, Iterator
 
 from loky import get_reusable_executor
-from loky.process_executor import TerminatedWorkerError
+from loky.process_executor import BrokenProcessPool
 
 from .engine import error_text, init_worker, run_job
 from .jobs import Job
@@ -129,14 +129,23 @@ def iter_jobs(
         initargs=(serum1_plugin_path, serum2_plugin_path, sample_rate),
         timeout=300,
     )
-    finished = 0
-    for job, future in _windowed(
-        lambda j: executor.submit(run_job, j), spread_big_presets(jobs), n_workers, on_start
-    ):
-        finished += 1
+
+    def submit(job: Job) -> Future:
+        # A broken executor raises here as well as from its futures. Handing
+        # the error back as a future lets _windowed yield the results it
+        # already holds before the batch stops.
         try:
-            yield future.result()
-        except TerminatedWorkerError as exc:
+            return executor.submit(run_job, job)
+        except BrokenProcessPool as exc:
+            failed: Future = Future()
+            failed.set_exception(exc)
+            return failed
+
+    finished = 0
+    for job, future in _windowed(submit, spread_big_presets(jobs), n_workers, on_start):
+        try:
+            result = future.result()
+        except BrokenProcessPool as exc:
             raise WorkerDied(
                 "A worker process died (plugin crash or out of memory); "
                 f"{len(jobs) - finished} preset(s) left unrendered. Re-run with "
@@ -144,7 +153,9 @@ def iter_jobs(
             ) from exc
         except Exception as exc:
             logger.error("Worker error for %s: %s", job.preset_path, error_text(exc))
-            yield {"status": "error", "path": job.preset_path, "error": error_text(exc)}
+            result = {"status": "error", "path": job.preset_path, "error": error_text(exc)}
+        finished += 1
+        yield result
 
 
 def render_isolated(

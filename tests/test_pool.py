@@ -5,7 +5,7 @@ from __future__ import annotations
 from concurrent.futures import Future
 
 import pytest
-from loky.process_executor import TerminatedWorkerError
+from loky.process_executor import BrokenProcessPool, TerminatedWorkerError
 
 import serum_render.pool as pool
 from serum_render.formats import PresetFormat
@@ -100,3 +100,42 @@ def test_windowed_keeps_at_most_n_in_flight_and_starts_first():
             assert path in seen_start
             assert starts <= 3 + yields
     assert sorted(p for k, p in events if k == "yield") == sorted(started)
+
+
+@pytest.mark.parametrize("error", [TerminatedWorkerError("killed"), BrokenProcessPool("feeder died")])
+def test_iter_jobs_raises_worker_died_when_submit_fails(monkeypatch, error):
+    """A broken executor refuses the next submit too. The job that finished
+    just before it must still be reported, and the abort is WorkerDied."""
+
+    class _BreaksAfterTwo:
+        submitted = 0
+
+        def submit(self, fn, job):
+            self.submitted += 1
+            if self.submitted > 2:
+                raise error
+            f: Future = Future()
+            f.set_result({"status": "ok", "path": job.preset_path})
+            return f
+
+    executor = _BreaksAfterTwo()
+    monkeypatch.setattr(pool, "get_reusable_executor", lambda **kw: executor)
+    jobs = [Job(preset_path=f"/p{i}.fxp", format=PresetFormat.SERUM1) for i in range(5)]
+    seen = []
+    with pytest.raises(pool.WorkerDied, match=r"3 preset\(s\) left unrendered"):
+        for r in pool.iter_jobs(jobs, 1, "/s1", None, 44100):
+            seen.append(r["path"])
+    assert seen == ["/p0.fxp", "/p1.fxp"]
+
+
+def test_worker_died_counts_the_preset_that_crashed(monkeypatch):
+    class _Dies:
+        def submit(self, fn, job):
+            f: Future = Future()
+            f.set_exception(TerminatedWorkerError("killed"))
+            return f
+
+    monkeypatch.setattr(pool, "get_reusable_executor", lambda **kw: _Dies())
+    jobs = [Job(preset_path="/p.fxp", format=PresetFormat.SERUM1)]
+    with pytest.raises(pool.WorkerDied, match=r"1 preset\(s\) left unrendered"):
+        list(pool.iter_jobs(jobs, 1, "/s1", None, 44100))
