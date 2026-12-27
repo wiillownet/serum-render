@@ -34,7 +34,7 @@ pip install serum-render
 If Serum is installed in the standard location, plugin flags are optional — serum-render finds it:
 
 ```bash
-serum-render "~/Documents/Serum Presets/Leads/" ./output/
+serum-render "$HOME/Documents/Serum Presets/Leads/" ./output/
 ```
 
 Explicit plugin paths override the defaults:
@@ -58,7 +58,7 @@ A directory containing both `.fxp` and `.SerumPreset` files renders as one mixed
 | `--sample-rate` | `44100` | Output sample rate. |
 | `--bit-depth` | `16` | `16`, `24`, or `32f`. Applies to `wav` and `flac` (`flac` takes `16` or `24`). |
 | `--format` | `wav` | `wav`, `flac`, `ogg` (Vorbis, fixed quality), or `npy` (raw float32 stereo array). |
-| `--filename-template` | `{preset}` | Vars: `{preset}` `{note}` `{velocity}` `{folder}` `{subpath}`. |
+| `--filename-template` | `{preset}` | Vars: `{preset}` `{note}` `{velocity}` `{folder}` `{subpath}` `{subdir}` `{format}`. `{subdir}` mirrors the preset folders in the output; `{format}` splits a mixed batch into `serum1/` and `serum2/`. |
 | `--midi` | — | Render a `.mid` file instead of a single note. |
 | `--workers` | `-1` | Parallel workers; `-1` = `cpu_count - 1`. |
 | `--skip-existing` | off | Skip presets whose output already exists. |
@@ -123,7 +123,8 @@ with (`null` for Serum 1). When the preset file's header names a different
 version than its body, the result also carries `preset_header_version`
 and `"preset_version_mismatch": true`. If the version can't be read, the
 render still goes ahead: `preset_version` is `null` and
-`preset_version_error` says why.
+`preset_version_error` says why. With `--keep-mpe`, an `ok` Serum 2 result
+also carries `"keep_mpe": true`.
 
 ### Provenance log
 
