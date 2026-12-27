@@ -143,6 +143,8 @@ def resolve_output_paths(
     Turn filename stems into unique absolute output path strings, in input
     order. Collisions are disambiguated with `_1`, `_2`, ...; the 196-char
     stem cap leaves room for suffixes up to `_999` without re-truncation.
+    Names that differ only in case collide: by default macOS and Windows
+    disks treat them as one file.
 
     An empty stem (a preset name that sanitizes to nothing) falls back to
     a zero-padded `preset_NNNN` so the job gets a stable output name.
@@ -157,10 +159,10 @@ def resolve_output_paths(
         # an earlier one's disambiguated form (["foo", "foo", "foo_1"]);
         # handing both jobs the same path silently overwrites a render.
         final_stem = stem
-        while final_stem in emitted:
+        while final_stem.casefold() in emitted:
             seen[stem] += 1
             final_stem = f"{stem}_{seen[stem]}"
-        emitted.add(final_stem)
+        emitted.add(final_stem.casefold())
         paths.append(str(output_dir / f"{final_stem}{extension}"))
     return paths
 

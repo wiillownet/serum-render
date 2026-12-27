@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from serum_render.discover import compose_filename, resolve_output_paths
 from serum_render.formats import PresetFormat
 
@@ -245,3 +247,16 @@ def test_compose_format_combines_with_subdir(tmp_path: Path):
     assert compose_filename(
         "{format}/{subdir}/{preset}", preset, tmp_path, 48, 127, PresetFormat.SERUM2
     ) == "serum2/Bass/Hard/Growl"
+
+
+@pytest.mark.parametrize("stems,expected", [
+    (["Bass", "bass"], ["Bass", "bass_1"]),
+    (["Bass", "bass", "Bass", "BASS"], ["Bass", "bass_1", "Bass_2", "BASS_3"]),
+    (["Bass_1", "bass", "Bass"], ["Bass_1", "bass", "Bass_2"]),
+    (["Straße", "STRASSE"], ["Straße", "STRASSE_1"]),
+    (["Lead/p", "lead/P"], ["Lead/p", "lead/P_1"]),
+])
+def test_resolve_separates_names_that_differ_only_in_case(tmp_path: Path, stems, expected):
+    """macOS and Windows disks treat these as one file by default."""
+    paths = resolve_output_paths(stems, tmp_path, ".wav")
+    assert paths == [str(tmp_path / f"{e}.wav") for e in expected]
